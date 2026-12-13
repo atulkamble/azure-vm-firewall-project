@@ -9,7 +9,7 @@
 - Test using the `curl` command.
 
 **Duration:** 30–45 minutes  
-**Mode:** Azure Portal or [Azure CLI (Bash)](#azure-cli-walkthrough)  
+**Mode:** Azure Portal or Azure CLI (Bash)  
 **Difficulty:** Beginner
 
 ## 2. Architecture Diagram
@@ -29,7 +29,15 @@ flowchart TD
 
 *IP addresses are illustrative.*
 
-## 3. Create Resource Group
+<a id="azure-cli-walkthrough"></a>
+
+**Choose one method** and follow it through steps 3–10. Each step shows the portal instructions first, followed by the equivalent CLI commands. Both methods share cleanup in step 11.
+
+For CLI, open Azure Cloud Shell in Bash, or run `az login` locally first. Keep the same session and stop if any command fails. Azure Firewall Standard, the public IP and the VM incur charges. Use a fresh resource group and complete step 11 even if the lab fails.
+
+## 3. Create the resource group
+
+### Azure Portal
 
 Navigate to **Azure Portal → Resource Groups → Create**.
 
@@ -38,194 +46,9 @@ Navigate to **Azure Portal → Resource Groups → Create**.
 | Resource Group | `rg-firewall` |
 | Region | Central India |
 
-## 4. Create Virtual Network
+Use a new group dedicated to this lab.
 
-Navigate to **Virtual Networks → Create**.
-
-| Setting | Value |
-|---|---|
-| Name | `vnet-firewall` |
-| Address Space | `10.0.0.0/16` |
-
-Create two subnets.
-
-| Subnet Name | Address Range |
-|---|---|
-| AzureFirewallSubnet | `10.0.1.0/26` |
-| WorkloadSubnet | `10.0.2.0/24` |
-
-**Note:** The name `AzureFirewallSubnet` is mandatory.
-
-## 5. Create Virtual Machine
-
-Navigate to **Virtual Machines → Create**.
-
-| Setting | Value |
-|---|---|
-| VM Name | `vm-linux` |
-| Image | Ubuntu 22.04 LTS |
-| Size | Standard_B2s |
-| Username | azureuser |
-| Authentication | SSH Public Key |
-| Virtual Network | vnet-firewall |
-| Subnet | WorkloadSubnet |
-| Public IP | None |
-| Inbound Ports | None |
-
-Click **Review + Create → Create**.
-
-## 6. Create Azure Firewall
-
-Navigate to **Firewalls → Create**.
-
-| Setting | Value |
-|---|---|
-| Name | `myfirewall` |
-| Region | Central India |
-| Firewall SKU | Standard |
-| Management | Firewall Policy |
-| Firewall Policy | Create new – `mypolicy` |
-| Virtual Network | vnet-firewall |
-| Public IP | Create new – `firewall-pip` |
-
-Click **Review + Create → Create**.
-
-After deployment, open **Firewall → Overview** and copy the private IP address.
-
-Example:
-
-```text
-10.0.1.4
-```
-
-## 7. Create Firewall Rules
-
-Navigate to **Firewall Policies → mypolicy → Rule collection groups**.
-
-### Rule 1 – Allow Website
-
-Add an **Application Rule Collection**.
-
-| Setting | Value |
-|---|---|
-| Collection Name | Allow-Websites |
-| Priority | 200 |
-| Action | Allow |
-| Rule Collection Group | DefaultApplicationRuleCollectionGroup |
-| Rule Name | Allow-Example |
-| Source Type | IP Address |
-| Source | `10.0.2.0/24` |
-| Protocol | HTTP:80, HTTPS:443 |
-| Destination Type | FQDN |
-| Destination | `example.com` |
-
-### Rule 2 – Allow VM Run Command
-
-Add a **Network Rule Collection** so that Azure VM Run Command can return its results.
-
-| Setting | Value |
-|---|---|
-| Collection Name | Allow-Azure |
-| Priority | 100 |
-| Action | Allow |
-| Rule Collection Group | DefaultNetworkRuleCollectionGroup |
-| Rule Name | Allow-Management |
-| Source | `10.0.2.0/24` |
-| Protocol | TCP |
-| Destination Type | Service Tag |
-| Destination | AzureCloud |
-| Destination Port | 443 |
-
-For this basic lab, Wikipedia will be blocked automatically by the default deny behavior because no matching allow rule exists.
-
-## 8. Create Route Table
-
-Navigate to **Route Tables → Create**.
-
-| Setting | Value |
-|---|---|
-| Name | `rt-firewall` |
-| Region | Central India |
-
-### Add Route
-
-Open **rt-firewall → Routes → Add**.
-
-| Setting | Value |
-|---|---|
-| Route Name | Internet-Route |
-| Destination Type | IP Addresses |
-| Destination CIDR | `0.0.0.0/0` |
-| Next Hop Type | Virtual Appliance |
-| Next Hop Address | Actual firewall private IP |
-
-### Associate Subnet
-
-Navigate to **Subnets → Associate**.
-
-- Virtual Network – `vnet-firewall`
-- Subnet – `WorkloadSubnet`
-
-Click **OK**.
-
-## 9. Test Azure Firewall
-
-Navigate to **VM → Operations → Run command → RunShellScript**.
-
-### Check Private IP
-
-```bash
-hostname -I
-```
-
-### Test Allowed Website
-
-```bash
-curl -I --max-time 15 https://example.com
-```
-
-Expected output:
-
-```text
-HTTP/2 200
-```
-
-### Test Blocked Website
-
-```bash
-curl --max-time 15 http://www.wikipedia.org
-```
-
-Expected output:
-
-```text
-Action: Deny. Reason: No rule matched.
-```
-
-### Test Results
-
-| Website | Expected Status |
-|---|---|
-| example.com | ✅ Allowed |
-| www.wikipedia.org | ❌ Blocked |
-
-## 10. Practice Task
-
-Modify the existing application rule to include `www.wikipedia.org` as an additional destination.
-
-Run again:
-
-```bash
-curl -I --max-time 15 https://www.wikipedia.org
-```
-
-Now Wikipedia should be accessible.
-
-## Azure CLI walkthrough
-
-Use this **instead of steps 3–10**. Open Azure Cloud Shell in Bash, or run `az login` locally first. Keep the same session and stop if any command fails. Azure Firewall Standard, the public IP and the VM incur charges. Use a fresh resource group and complete step 11 even if the lab fails.
-
-### A. Check the subscription and create the network
+### Azure CLI (Bash)
 
 ```bash
 az account show --query '{subscription:name,id:id}' -o table
@@ -246,6 +69,31 @@ Continue only if the result is **false**. Otherwise change `rg` to an unused nam
 
 ```bash
 az group create -n "$rg" -l "$loc"
+```
+
+## 4. Create the virtual network and subnets
+
+### Azure Portal
+
+Navigate to **Virtual Networks → Create**.
+
+| Setting | Value |
+|---|---|
+| Name | `vnet-firewall` |
+| Address Space | `10.0.0.0/16` |
+
+Create two subnets.
+
+| Subnet Name | Address Range |
+|---|---|
+| AzureFirewallSubnet | `10.0.1.0/26` |
+| WorkloadSubnet | `10.0.2.0/24` |
+
+**Note:** The name `AzureFirewallSubnet` is mandatory.
+
+### Azure CLI (Bash)
+
+```bash
 az network vnet create -g "$rg" -n "$vnet" -l "$loc" \
   --address-prefixes 10.0.0.0/16 \
   --subnet-name AzureFirewallSubnet --subnet-prefixes 10.0.1.0/26
@@ -253,7 +101,51 @@ az network vnet subnet create -g "$rg" --vnet-name "$vnet" \
   -n WorkloadSubnet --address-prefixes "$src"
 ```
 
-### B. Create the policy and allow rules
+## 5. Create the firewall policy and rules
+
+### Azure Portal
+
+Go to **Firewall Policies → Create**. Select `rg-firewall`, Central India and the Standard tier. Name the policy `mypolicy` and complete deployment.
+
+Navigate to **Firewall Policies → mypolicy → Rule collection groups**.
+
+#### Rule 1 – Allow Website
+
+Add an **Application Rule Collection**.
+
+| Setting | Value |
+|---|---|
+| Collection Name | Allow-Websites |
+| Priority | 200 |
+| Action | Allow |
+| Rule Collection Group | DefaultApplicationRuleCollectionGroup |
+| Rule Name | Allow-Example |
+| Source Type | IP Address |
+| Source | `10.0.2.0/24` |
+| Protocol | HTTP:80, HTTPS:443 |
+| Destination Type | FQDN |
+| Destination | `example.com` |
+
+#### Rule 2 – Allow VM Run Command
+
+Add a **Network Rule Collection** so that Azure VM Run Command can return its results.
+
+| Setting | Value |
+|---|---|
+| Collection Name | Allow-Azure |
+| Priority | 100 |
+| Action | Allow |
+| Rule Collection Group | DefaultNetworkRuleCollectionGroup |
+| Rule Name | Allow-Management |
+| Source | `10.0.2.0/24` |
+| Protocol | TCP |
+| Destination Type | Service Tag |
+| Destination | AzureCloud |
+| Destination Port | 443 |
+
+For this basic lab, Wikipedia will be blocked automatically by the default deny behavior because no matching allow rule exists.
+
+### Azure CLI (Bash)
 
 Use one custom group for both collections. The AzureCloud rule permits HTTPS to a broad range of Azure addresses for VM management. Keep it scoped to this lab.
 
@@ -275,7 +167,33 @@ az network firewall policy rule-collection-group collection add-filter-collectio
   --source-addresses "$src" --protocols Http=80 Https=443 --target-fqdns example.com
 ```
 
-### C. Deploy the firewall and retrieve its private IP
+## 6. Deploy Azure Firewall
+
+### Azure Portal
+
+Navigate to **Firewalls → Create**.
+
+| Setting | Value |
+|---|---|
+| Name | `myfirewall` |
+| Region | Central India |
+| Firewall SKU | Standard |
+| Management | Firewall Policy |
+| Firewall Policy | Select existing – `mypolicy` |
+| Virtual Network | vnet-firewall |
+| Public IP | Create new – `firewall-pip` |
+
+Click **Review + Create → Create**.
+
+After deployment, open **Firewall → Overview** and copy the private IP address.
+
+Example:
+
+```text
+10.0.1.4
+```
+
+### Azure CLI (Bash)
 
 ```bash
 az network public-ip create -g "$rg" -n firewall-pip -l "$loc" \
@@ -292,7 +210,39 @@ echo "$fw_ip"
 
 Confirm the address belongs to `10.0.1.0/26` before continuing.
 
-### D. Route the workload subnet and create the private VM
+## 7. Route workload traffic through the firewall
+
+### Azure Portal
+
+Navigate to **Route Tables → Create**.
+
+| Setting | Value |
+|---|---|
+| Name | `rt-firewall` |
+| Region | Central India |
+
+#### Add Route
+
+Open **rt-firewall → Routes → Add**.
+
+| Setting | Value |
+|---|---|
+| Route Name | Internet-Route |
+| Destination Type | IP Addresses |
+| Destination CIDR | `0.0.0.0/0` |
+| Next Hop Type | Virtual Appliance |
+| Next Hop Address | Actual firewall private IP |
+
+#### Associate Subnet
+
+Navigate to **Subnets → Associate**.
+
+- Virtual Network – `vnet-firewall`
+- Subnet – `WorkloadSubnet`
+
+Click **OK**.
+
+### Azure CLI (Bash)
 
 ```bash
 az network route-table create -g "$rg" -n rt-firewall -l "$loc"
@@ -301,13 +251,80 @@ az network route-table route create -g "$rg" --route-table-name rt-firewall \
   --next-hop-type VirtualAppliance --next-hop-ip-address "$fw_ip"
 az network vnet subnet update -g "$rg" --vnet-name "$vnet" \
   -n WorkloadSubnet --route-table rt-firewall
+```
 
+## 8. Create the private Ubuntu VM
+
+### Azure Portal
+
+Navigate to **Virtual Machines → Create**.
+
+| Setting | Value |
+|---|---|
+| VM Name | `vm-linux` |
+| Image | Ubuntu 22.04 LTS |
+| Size | Standard_B2s |
+| Username | azureuser |
+| Authentication | SSH Public Key |
+| Virtual Network | vnet-firewall |
+| Subnet | WorkloadSubnet |
+| Public IP | None |
+| Inbound Ports | None |
+
+Click **Review + Create → Create**.
+
+### Azure CLI (Bash)
+
+```bash
 az vm create -g "$rg" -n "$vm" -l "$loc" --image Ubuntu2204 \
   --size Standard_B2s --admin-username azureuser --generate-ssh-keys \
   --vnet-name "$vnet" --subnet WorkloadSubnet --public-ip-address "" --nsg-rule NONE
 ```
 
-### E. Verify routing and test from the VM
+## 9. Verify routing and test website access
+
+### Azure Portal
+
+Navigate to **VM → Operations → Run command → RunShellScript**.
+
+#### Check Private IP
+
+```bash
+hostname -I
+```
+
+#### Test Allowed Website
+
+```bash
+curl -I --max-time 15 https://example.com
+```
+
+Expected output:
+
+```text
+HTTP/2 200
+```
+
+#### Test Blocked Website
+
+```bash
+curl --max-time 15 http://www.wikipedia.org
+```
+
+Expected output:
+
+```text
+Action: Deny. Reason: No rule matched.
+```
+
+#### Test Results
+
+| Website | Expected Status |
+|---|---|
+| example.com | ✅ Allowed |
+| www.wikipedia.org | ❌ Blocked |
+
+### Azure CLI (Bash)
 
 ```bash
 nic=$(az vm show -g "$rg" -n "$vm" --query 'networkProfile.networkInterfaces[0].id' -o tsv)
@@ -325,9 +342,23 @@ test_firewall
 
 Look for an **active** default route via the firewall, an HTTP success response from example.com and a firewall denial for Wikipedia. A timeout or DNS error alone does not prove the firewall blocked the request.
 
-### F. Practice allowing Wikipedia
+## 10. Allow Wikipedia and test again
 
-Add a separate collection so you can compare the same HTTP request before and after the change.
+### Azure Portal
+
+Modify the existing application rule to include `www.wikipedia.org` as an additional destination.
+
+Run again:
+
+```bash
+curl -I --max-time 15 https://www.wikipedia.org
+```
+
+Now Wikipedia should be accessible.
+
+### Azure CLI (Bash)
+
+To keep the original rule intact, add a separate collection so you can compare the same HTTP request before and after the change.
 
 ```bash
 az network firewall policy rule-collection-group collection add-filter-collection \
@@ -341,7 +372,7 @@ After the policy propagates, expect a website response, often a redirect to HTTP
 
 ## 11. Cleanup
 
-In Bash, verify the group contains only lab resources before confirming deletion. Portal users can run the first line with the default group name.
+In Bash, verify the group contains only lab resources before confirming deletion. For the portal method, open **Resource groups → rg-firewall → Delete resource group** and confirm the group name. Alternatively, use the following commands in Azure Cloud Shell.
 
 ```bash
 rg=${rg:-rg-firewall}
