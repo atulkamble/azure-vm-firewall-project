@@ -1,5 +1,36 @@
 # Azure Firewall – Basic Hands-on Lab
 
+## Introduction to Azure Firewall
+
+**Azure Firewall** is a managed network security service that allows or denies traffic routed through it. It is **stateful**, which means it tracks connections and automatically permits replies to allowed requests.
+
+This beginner lab uses the **Standard** tier. Azure Firewall Basic is a separate pricing and feature tier.
+
+### Why use Azure Firewall?
+
+- **Control internet access.** Allow a VM to reach approved websites and deny unmatched requests by default.
+- **Manage rules centrally.** Apply a shared firewall policy to traffic from multiple subnets.
+- **Investigate connectivity issues.** Enable diagnostic logs to see which connections the firewall allowed or denied.
+
+### Supported protocols and common ports
+
+| Rule type | Protocol | Common destination port | Example use |
+|---|---|---|---|
+| Network | TCP | 22 | SSH access to a server |
+| Network | UDP | 53 | DNS queries |
+| Network | ICMP | No ports | Ping between hosts |
+| Application | HTTP | 80 | Filter unencrypted web requests by hostname |
+| Application | HTTPS | 443 | Filter encrypted web connections by hostname |
+| Application | MSSQL | 1433 | Allow connections to a named SQL server |
+
+These are example ports. Network rules can match other ports or use **Any** for the IP protocol. Application rules can match a fully qualified domain name (FQDN) such as `example.com`.
+
+**How this lab works.** The route table sends the VM’s internet traffic to Azure Firewall. An application rule allows `example.com`. The initial request to `www.wikipedia.org` matches no allow rule, so the firewall denies it. You then allow Wikipedia and repeat the test.
+
+> **Why rule order matters** — Azure Firewall evaluates network rules before application rules. A network rule allowing TCP port 443 to every destination would let HTTPS traffic bypass the website restrictions.
+
+**Microsoft Learn** · [Features by tier](https://learn.microsoft.com/en-us/azure/firewall/features-by-sku) · [Rule processing](https://learn.microsoft.com/en-us/azure/firewall/rule-processing)
+
 ## 1. Objective
 
 - Create an Ubuntu Virtual Machine.
