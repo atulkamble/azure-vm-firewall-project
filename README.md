@@ -9,7 +9,7 @@
 - Test using the `curl` command.
 
 **Duration:** 30–45 minutes  
-**Mode:** Azure Portal  
+**Mode:** Azure Portal or [Azure CLI (Bash)](#azure-cli-walkthrough)  
 **Difficulty:** Beginner
 
 ## 2. Architecture Diagram
@@ -221,12 +221,133 @@ curl -I --max-time 15 https://www.wikipedia.org
 
 Now Wikipedia should be accessible.
 
-## 11. Cleanup
+## Azure CLI walkthrough
 
-Open Azure Cloud Shell and execute:
+Use this **instead of steps 3–10**. Open Azure Cloud Shell in Bash, or run `az login` locally first. Keep the same session and stop if any command fails. Azure Firewall Standard, the public IP and the VM incur charges. Use a fresh resource group and complete step 11 even if the lab fails.
+
+### A. Check the subscription and create the network
 
 ```bash
-az group delete --name rg-firewall --yes --no-wait
+az account show --query '{subscription:name,id:id}' -o table
+# To switch subscriptions, run az account set --subscription "<subscription-id>"
+az extension add --name azure-firewall --upgrade
+
+rg=rg-firewall
+loc=centralindia
+vnet=vnet-firewall
+vm=vm-linux
+fw=myfirewall
+policy=mypolicy
+src=10.0.2.0/24
+az group exists --name "$rg"
+```
+
+Continue only if the result is **false**. Otherwise change `rg` to an unused name and check again.
+
+```bash
+az group create -n "$rg" -l "$loc"
+az network vnet create -g "$rg" -n "$vnet" -l "$loc" \
+  --address-prefixes 10.0.0.0/16 \
+  --subnet-name AzureFirewallSubnet --subnet-prefixes 10.0.1.0/26
+az network vnet subnet create -g "$rg" --vnet-name "$vnet" \
+  -n WorkloadSubnet --address-prefixes "$src"
+```
+
+### B. Create the policy and allow rules
+
+Use one custom group for both collections. The AzureCloud rule permits HTTPS to a broad range of Azure addresses for VM management. Keep it scoped to this lab.
+
+```bash
+az network firewall policy create -g "$rg" -n "$policy" -l "$loc" --sku Standard
+az network firewall policy rule-collection-group create \
+  -g "$rg" --policy-name "$policy" -n LabRules --priority 300
+
+collection=(-g "$rg" --policy-name "$policy" --rule-collection-group-name LabRules)
+az network firewall policy rule-collection-group collection add-filter-collection \
+  "${collection[@]}" -n Allow-Azure --collection-priority 100 \
+  --action Allow --rule-name Allow-Management --rule-type NetworkRule \
+  --source-addresses "$src" --ip-protocols TCP \
+  --destination-addresses AzureCloud --destination-ports 443
+
+az network firewall policy rule-collection-group collection add-filter-collection \
+  "${collection[@]}" -n Allow-Websites --collection-priority 200 \
+  --action Allow --rule-name Allow-Example --rule-type ApplicationRule \
+  --source-addresses "$src" --protocols Http=80 Https=443 --target-fqdns example.com
+```
+
+### C. Deploy the firewall and retrieve its private IP
+
+```bash
+az network public-ip create -g "$rg" -n firewall-pip -l "$loc" \
+  --sku Standard --allocation-method Static
+policy_id=$(az network firewall policy show -g "$rg" -n "$policy" --query id -o tsv)
+az network firewall create -g "$rg" -n "$fw" -l "$loc" \
+  --sku AZFW_VNet --tier Standard --firewall-policy "$policy_id" \
+  --vnet-name "$vnet" --conf-name fw-config --public-ip firewall-pip
+
+fw_ip=$(az network firewall show -g "$rg" -n "$fw" \
+  --query 'ipConfigurations[0].privateIPAddress' -o tsv)
+echo "$fw_ip"
+```
+
+Confirm the address belongs to `10.0.1.0/26` before continuing.
+
+### D. Route the workload subnet and create the private VM
+
+```bash
+az network route-table create -g "$rg" -n rt-firewall -l "$loc"
+az network route-table route create -g "$rg" --route-table-name rt-firewall \
+  -n Internet-Route --address-prefix 0.0.0.0/0 \
+  --next-hop-type VirtualAppliance --next-hop-ip-address "$fw_ip"
+az network vnet subnet update -g "$rg" --vnet-name "$vnet" \
+  -n WorkloadSubnet --route-table rt-firewall
+
+az vm create -g "$rg" -n "$vm" -l "$loc" --image Ubuntu2204 \
+  --size Standard_B2s --admin-username azureuser --generate-ssh-keys \
+  --vnet-name "$vnet" --subnet WorkloadSubnet --public-ip-address "" --nsg-rule NONE
+```
+
+### E. Verify routing and test from the VM
+
+```bash
+nic=$(az vm show -g "$rg" -n "$vm" --query 'networkProfile.networkInterfaces[0].id' -o tsv)
+az network nic show-effective-route-table --ids "$nic" -o table
+
+test_firewall() {
+  az vm run-command invoke -g "$rg" -n "$vm" --command-id RunShellScript \
+    --scripts 'hostname -I
+curl -sSI --max-time 15 https://example.com
+curl -siS --max-time 15 http://www.wikipedia.org' \
+    --query 'value[].message' -o tsv
+}
+test_firewall
+```
+
+Look for an **active** default route via the firewall, an HTTP success response from example.com and a firewall denial for Wikipedia. A timeout or DNS error alone does not prove the firewall blocked the request.
+
+### F. Practice allowing Wikipedia
+
+Add a separate collection so you can compare the same HTTP request before and after the change.
+
+```bash
+az network firewall policy rule-collection-group collection add-filter-collection \
+  "${collection[@]}" -n Allow-Wikipedia --collection-priority 210 \
+  --action Allow --rule-name Allow-Wiki --rule-type ApplicationRule \
+  --source-addresses "$src" --protocols Http=80 Https=443 --target-fqdns www.wikipedia.org
+test_firewall
+```
+
+After the policy propagates, expect a website response, often a redirect to HTTPS. Continue to cleanup.
+
+## 11. Cleanup
+
+In Bash, verify the group contains only lab resources before confirming deletion. Portal users can run the first line with the default group name.
+
+```bash
+rg=${rg:-rg-firewall}
+az resource list -g "$rg" -o table
+az group delete --name "$rg"
+az group exists --name "$rg"  # Expect false
 ```
 
 ⚠️ **Azure Firewall is a chargeable service. Delete the dedicated lab resource group after practice.**
