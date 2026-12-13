@@ -254,6 +254,23 @@ Navigate to **Route Tables → Create**.
 
 #### Add Route
 
+
+## 2. Check Route Table
+
+Navigate to **Route Tables → Your Route Table → Routes**.
+
+| Parameter | Required value |
+|---|---|
+| Route name | Default-Internet |
+| Address prefix | `0.0.0.0/0` |
+| Next hop type | Virtual appliance |
+| Next hop address | Actual Azure Firewall private IP |
+
+Under **Subnets**, verify that `10.0.2.0/24` is associated.
+
+Do not associate this route table with `AzureFirewallSubnet`.
+
+
 Open **rt-firewall → Routes → Add**.
 
 | Setting | Value |
